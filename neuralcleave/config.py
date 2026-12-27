@@ -96,6 +96,10 @@ class GatewayConfig:
     port: int = 7432
     bind: str = "127.0.0.1"
     api_key: str = ""
+    # Explicit opt-out for gateway/bind_guard.py: lets the gateway listen on a
+    # non-loopback address with no api_key. Off by default because that
+    # exposes the REST API and the /ws/terminal shell to the network.
+    allow_unauthenticated_remote: bool = False
 
 
 @dataclass
@@ -256,6 +260,9 @@ def _apply_environment(cfg: NeuralCleaveConfig) -> NeuralCleaveConfig:
     bind = os.environ.get("NEURALCLEAVE_BIND") or os.environ.get("NeuralCleave_BIND")
     if bind:
         cfg.gateway.bind = bind
+    allow_remote = os.environ.get("NEURALCLEAVE_ALLOW_UNAUTHENTICATED_REMOTE", "")
+    if allow_remote.strip().lower() in {"1", "true", "yes", "on"}:
+        cfg.gateway.allow_unauthenticated_remote = True
     port = os.environ.get("NEURALCLEAVE_PORT") or os.environ.get("NeuralCleave_PORT")
     if port:
         try:
@@ -344,6 +351,7 @@ def _parse_config(raw: dict[str, Any]) -> NeuralCleaveConfig:
             port=int(gateway.get("port", 7432)),
             bind=gateway.get("bind", "127.0.0.1"),
             api_key=resolve_secret(gateway.get("api_key", "")),
+            allow_unauthenticated_remote=gateway.get("allow_unauthenticated_remote", False) is True,
         )
 
     if security := raw.get("security"):

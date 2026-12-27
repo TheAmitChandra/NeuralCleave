@@ -42,17 +42,34 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Start container and verify gateway
+        # The image binds 0.0.0.0, so the gateway only starts with an API key.
         run: |
-          docker run --detach --name neuralcleave-smoke --publish 7432:7432 neuralcleave:ci
+          docker run --detach --name neuralcleave-smoke --publish 7432:7432 \
+            --env NEURALCLEAVE_API_KEY=ci-smoke-key neuralcleave:ci
           for attempt in {1..30}; do
             if curl --fail --silent http://127.0.0.1:7432/health >/dev/null && \
                curl --fail --silent http://127.0.0.1:7432/ready >/dev/null; then
+              # The API is closed without the key and open with it.
+              code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+                http://127.0.0.1:7432/api/v1/status)
+              test "$code" = 401 || { echo "expected 401 without a key, got $code"; exit 1; }
+              curl --fail --silent --header 'X-API-Key: ci-smoke-key' \
+                http://127.0.0.1:7432/api/v1/status >/dev/null
               exit 0
             fi
             sleep 2
           done
           docker logs neuralcleave-smoke
           exit 1
+
+      - name: Verify the container refuses to start without an API key
+        run: |
+          if timeout 120 docker run --rm neuralcleave:ci > refusal.log 2>&1; then
+            cat refusal.log
+            echo "the container started without an API key"
+            exit 1
+          fi
+          grep -q "Refusing to listen on 0.0.0.0" refusal.log || { cat refusal.log; exit 1; }
 
       - name: Stop test container
         if: always()

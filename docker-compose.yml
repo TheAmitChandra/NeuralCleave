@@ -4,6 +4,11 @@
 # Requires: ANTHROPIC_API_KEY (and optionally GEMINI_API_KEY, DEEPSEEK_API_KEY)
 # in a .env file or shell environment.
 #
+# Also requires NEURALCLEAVE_API_KEY. The gateway listens on 0.0.0.0 inside
+# the container so the published port works, and it refuses to start there
+# without an API key. Generate one with:
+#   python -c "import secrets; print(secrets.token_urlsafe(32))"
+#
 # Usage:
 #   docker compose up -d          # start all services
 #   docker compose logs -f gateway # tail gateway logs

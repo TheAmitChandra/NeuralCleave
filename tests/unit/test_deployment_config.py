@@ -121,3 +121,27 @@ def test_root_manifests_use_canonical_listen_variable_names():
         assert "NeuralCleave_BIND" not in content
     # Host-side port mapping prefers the canonical name, legacy name as fallback.
     assert "${NEURALCLEAVE_PORT:-${NeuralCleave_PORT:-7432}}:7432" in compose
+
+
+def test_public_manifests_supply_the_api_key_the_bind_guard_requires():
+    """Every shipped 0.0.0.0 deployment provides NEURALCLEAVE_API_KEY.
+
+    The gateway refuses an unauthenticated non-loopback bind
+    (gateway/bind_guard.py), so a manifest that binds 0.0.0.0 without a key
+    would deploy a service that never starts.
+    """
+    from neuralcleave.gateway.bind_guard import insecure_bind_message
+
+    def read(name: str) -> str:
+        return (ROOT / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+
+    render = read("render.yaml")
+    assert "- key: NEURALCLEAVE_API_KEY\n        generateValue: true" in render
+    assert "NEURALCLEAVE_API_KEY=${NEURALCLEAVE_API_KEY:-}" in read("docker-compose.yml")
+    assert "NEURALCLEAVE_API_KEY" in read("railway.toml")
+
+    smoke = read(".github/workflows/ci-docker.yml")
+    assert "--env NEURALCLEAVE_API_KEY=ci-smoke-key" in smoke
+    # The CI refusal check greps for the start of the guard's message.
+    assert "Refusing to listen on 0.0.0.0" in smoke
+    assert insecure_bind_message("0.0.0.0", 7432).startswith("Refusing to listen on 0.0.0.0")

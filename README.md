@@ -204,6 +204,7 @@ docker run -d \
   --name neuralcleave \
   -p 7432:7432 \
   -v ~/.neuralcleave:/root/.neuralcleave \
+  -e NEURALCLEAVE_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
   -e ANTHROPIC_API_KEY=sk-ant-... \
   -e TELEGRAM_BOT_TOKEN=1234:ABC... \
   ghcr.io/theamitchandra/neuralcleave:latest
@@ -212,7 +213,9 @@ curl http://localhost:7432/health
 # → {"status":"ok","version":"2.1.4","agent":"NeuralCleave"}
 ```
 
-Or with Redis + Qdrant included:
+The container listens on `0.0.0.0`, and the gateway refuses to start on a non-loopback address without an API key: anyone who could reach the port would otherwise get the whole API and the terminal shell. Keep the key you generate; the dashboard and API clients send it as `X-API-Key`. To run without one anyway, set `NEURALCLEAVE_ALLOW_UNAUTHENTICATED_REMOTE=1` (or pass `start --insecure-no-auth`).
+
+Or with Redis + Qdrant included (set `NEURALCLEAVE_API_KEY` in `.env` first):
 
 ```bash
 docker compose up -d

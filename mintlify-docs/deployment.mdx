@@ -10,6 +10,28 @@ neuralcleave start
 cd frontend && npm run dev
 ```
 
+## API key for network-facing gateways
+
+The gateway listens on `127.0.0.1` by default. On any other address (`0.0.0.0` in a container, a LAN or public IP) it **refuses to start without an API key**, because anyone who could reach the port would otherwise get the whole REST API and the `/ws/terminal` shell.
+
+Generate a key and pass it as `NEURALCLEAVE_API_KEY` (or `api_key` under `[gateway]`):
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+REST clients send it as `X-API-Key`; WebSockets send that header or a `token` query parameter. Enter it under **Gateway API Key** in the dashboard settings.
+
+- **Render**: the blueprint (`render.yaml`) generates a key on first deploy. Copy it from the service's *Environment* tab.
+- **Railway**: set `NEURALCLEAVE_API_KEY` in the service's *Variables* tab before deploying; without it the deploy fails its health check and the log says why.
+- **Docker / Compose**: pass `-e NEURALCLEAVE_API_KEY=...` or set it in `.env`.
+
+To run without a key anyway, for example on a trusted lab network, pass `neuralcleave start --insecure-no-auth`, set `NEURALCLEAVE_ALLOW_UNAUTHENTICATED_REMOTE=1`, or set `allow_unauthenticated_remote = true` under `[gateway]`. The gateway logs a warning at startup when you do.
+
+<Warning>
+A gateway bound to `127.0.0.1` behind a reverse proxy is reachable through that proxy. The startup check can't see the proxy, so set an API key in that setup too.
+</Warning>
+
 ## systemd (Linux server)
 
 Create `/etc/systemd/system/neuralcleave.service`:
@@ -49,7 +71,8 @@ RUN pip install -e ".[channels]"
 
 EXPOSE 7432
 
-CMD ["neuralcleave", "start"]
+# 0.0.0.0 so the published port reaches the gateway; this requires an API key.
+CMD ["neuralcleave", "start", "--bind", "0.0.0.0"]
 ```
 
 ```bash
@@ -57,6 +80,7 @@ docker build -t neuralcleave .
 docker run -d \
   -p 7432:7432 \
   -v ~/.neuralcleave:/root/.neuralcleave \
+  -e NEURALCLEAVE_API_KEY=$NEURALCLEAVE_API_KEY \
   -e OPENAI_API_KEY=$OPENAI_API_KEY \
   -e TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN \
   neuralcleave
@@ -74,6 +98,7 @@ services:
     volumes:
       - neuralcleave-data:/root/.neuralcleave
     environment:
+      NEURALCLEAVE_API_KEY: ${NEURALCLEAVE_API_KEY}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
     restart: unless-stopped

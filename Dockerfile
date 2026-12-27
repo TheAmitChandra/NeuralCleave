@@ -38,5 +38,7 @@ EXPOSE 7432
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fs http://localhost:7432/health || exit 1
 
+# The gateway refuses to listen on 0.0.0.0 without an API key, so pass one:
+#   docker run -e NEURALCLEAVE_API_KEY=<long random value> -p 7432:7432 ...
 ENTRYPOINT ["neuralcleave"]
 CMD ["start", "--bind", "0.0.0.0"]

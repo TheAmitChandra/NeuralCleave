@@ -90,19 +90,51 @@ The gateway exposes a WebSocket at `ws://localhost:7432/ws` by default — used 
 
 ### HTTP Webhook
 
-Expose an endpoint that external services can POST to:
+Expose an endpoint that external services can POST to. It listens on its own port (default `7433`):
 
 ```toml
 [channels.webhook]
 path = "/webhook/my-service"
 secret = "ENV:WEBHOOK_SECRET"
+host = "127.0.0.1"   # listen address
 enabled = true
 ```
 
-External service POSTs:
+External service POSTs JSON, signed with `X-Webhook-Signature: <hex HMAC-SHA256 of the raw body, keyed with the secret>`:
 ```json
-{ "message": "Hello from my app", "user": "user-id" }
+{ "sender_id": "user-id", "text": "Hello from my app", "sender_name": "Alice", "thread_id": "optional" }
 ```
+
+Without a secret, anyone who can reach the port can post as any sender. On `127.0.0.1` the channel starts with a warning; on any other host it refuses to start unless you set `allow_unauthenticated = true`.
+
+### Microsoft Teams
+
+Register a bot in Azure Bot Service and point its messaging endpoint at `https://<your-host>/teams/messages`, usually through an HTTPS tunnel or reverse proxy in front of the adapter's port.
+
+```toml
+[channels.teams]
+app_id = "ENV:TEAMS_APP_ID"
+app_password = "ENV:TEAMS_APP_PASSWORD"
+webhook_host = "127.0.0.1"   # 0.0.0.0 in a container or behind a remote proxy
+webhook_port = 7435
+enabled = true
+```
+
+Every inbound request must carry the JWT the Bot Framework Connector signs it with; the adapter checks the signature, issuer, audience (`app_id`) and `serviceUrl`, and answers anything else with 401. Replies, which carry the bot's access token, only go to Microsoft's Bot Connector hosts or to the `serviceUrl` of a verified request. Add other hosts with `allowed_service_hosts = ["..."]` only if you run your own connector. Bot Framework Emulator tokens are not accepted.
+
+### Twilio SMS
+
+```toml
+[channels.sms]
+account_sid = "ENV:TWILIO_ACCOUNT_SID"
+auth_token = "ENV:TWILIO_AUTH_TOKEN"
+from_number = "+15005550006"
+webhook_port = 7434
+public_url = "https://sms.example.com/sms/inbound"   # the URL set in the Twilio console
+enabled = true
+```
+
+Inbound webhooks must carry a valid `X-Twilio-Signature`, which Twilio computes from the exact URL it called; requests without one get 403. Behind a tunnel or reverse proxy, set `public_url` to the webhook URL exactly as configured in Twilio.
 
 ## Shared channel options
 

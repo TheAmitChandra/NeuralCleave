@@ -22,9 +22,12 @@ Start the gateway and all enabled channel adapters.
 ```bash
 neuralcleave start
 neuralcleave start --background          # detached process
-neuralcleave start --bind 0.0.0.0 --port 8000
-neuralcleave start --voice-mode           # start with voice always listening
+neuralcleave start --bind 0.0.0.0 --port 8000   # needs an API key, see below
+neuralcleave start --voice                # start with voice always listening
+neuralcleave start --bind 0.0.0.0 --insecure-no-auth   # no key; not recommended
 ```
+
+Binding to anything other than a loopback address requires `NEURALCLEAVE_API_KEY` or `api_key` under `[gateway]`; without one, `start` exits with an explanation instead of exposing the API and the terminal shell to the network. `--insecure-no-auth` is the explicit opt-out. See [Deployment](/deployment#api-key-for-network-facing-gateways).
 
 ### `stop`
 

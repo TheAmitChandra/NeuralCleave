@@ -171,3 +171,51 @@ class TestApiKeyFromConfig:
         monkeypatch.setenv("CF_API_KEY", "env-resolved-key")
         cfg = _parse_config({"gateway": {"api_key": "ENV:CF_API_KEY"}})
         assert cfg.gateway.api_key == "env-resolved-key"
+
+
+# ---------------------------------------------------------------------------
+# CORS with a key set (issue #158): browsers send preflights without the key
+# ---------------------------------------------------------------------------
+
+
+class TestCorsWithApiKey:
+    KEY = "super-secret-token-42"
+    DASHBOARD = "http://localhost:3000"
+
+    def _preflight(self, client: TestClient, origin: str):
+        return client.options(
+            "/api/v1/status",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "x-api-key",
+            },
+        )
+
+    def test_preflight_from_dashboard_succeeds_without_key(self):
+        r = self._preflight(_make_client(api_key=self.KEY), self.DASHBOARD)
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == self.DASHBOARD
+        assert "x-api-key" in r.headers["access-control-allow-headers"].lower()
+
+    def test_preflight_from_unknown_origin_is_not_allowed(self):
+        r = self._preflight(_make_client(api_key=self.KEY), "http://evil.example")
+        assert r.status_code == 400
+        assert "access-control-allow-origin" not in r.headers
+
+    def test_unauthorized_response_carries_cors_headers(self):
+        client = _make_client(api_key=self.KEY)
+        r = client.get("/api/v1/status", headers={"Origin": self.DASHBOARD})
+        assert r.status_code == 401
+        assert r.headers["access-control-allow-origin"] == self.DASHBOARD
+
+    def test_authorized_request_from_dashboard(self):
+        client = _make_client(api_key=self.KEY)
+        r = client.get("/api/v1/status", headers={"Origin": self.DASHBOARD, "X-API-Key": self.KEY})
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == self.DASHBOARD
+
+    def test_non_preflight_options_still_needs_the_key(self):
+        client = _make_client(api_key=self.KEY)
+        r = client.options("/api/v1/status")
+        assert r.status_code == 401

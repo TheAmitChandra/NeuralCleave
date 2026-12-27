@@ -22,7 +22,12 @@ Setup:
     Required config:
         channels.webhook.port    = 7433           # port to listen on
         channels.webhook.path    = "/webhook"     # URL path
-        channels.webhook.secret  = "ENV:WEBHOOK_SECRET"  # optional HMAC secret
+        channels.webhook.secret  = "ENV:WEBHOOK_SECRET"  # HMAC secret
+        channels.webhook.host    = "127.0.0.1"    # listen address
+
+Without a secret, anyone who can reach the port can post messages as any
+sender. On a loopback host the adapter starts and logs a warning; on any
+other host it refuses to start unless allow_unauthenticated = true.
 
 Usage::
 
@@ -65,6 +70,7 @@ class WebhookAdapter(ChannelAdapter):
         self._path = str(config.get("path", "/webhook")).rstrip("/") or "/webhook"
         self._secret = self._resolve(config.get("secret", ""))
         self._host = str(config.get("host", "127.0.0.1"))
+        self._allow_unauthenticated = config.get("allow_unauthenticated", False) is True
         self._site: Any | None = None
         self._runner: Any | None = None
 
@@ -73,6 +79,7 @@ class WebhookAdapter(ChannelAdapter):
     # ------------------------------------------------------------------
 
     async def connect(self) -> None:
+        self._check_secret_for_host()
         try:
             from aiohttp import web  # type: ignore[import]
         except ImportError:
@@ -120,7 +127,15 @@ class WebhookAdapter(ChannelAdapter):
                 "port": {"type": "integer", "default": 7433, "description": "Port to listen on."},
                 "path": {"type": "string", "default": "/webhook", "description": "URL path for POST requests."},
                 "host": {"type": "string", "default": "127.0.0.1", "description": "Bind address."},
-                "secret": {"type": "string", "description": "Shared secret for HMAC validation (optional)."},
+                "secret": {
+                    "type": "string",
+                    "description": "Shared secret for HMAC validation; required unless host is loopback.",
+                },
+                "allow_unauthenticated": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Start on a non-loopback host without a secret (not recommended).",
+                },
             },
         }
 
@@ -191,6 +206,31 @@ class WebhookAdapter(ChannelAdapter):
             hashlib.sha256,
         ).hexdigest()
         return hmac.compare_digest(expected, provided)
+
+    def _check_secret_for_host(self) -> None:
+        """Refuse an unauthenticated listener that other machines can reach."""
+        if self._secret:
+            return
+        from neuralcleave.gateway.bind_guard import is_loopback_address
+
+        if is_loopback_address(self._host):
+            logger.warning(
+                "webhook: no secret set; any local process can post messages as any sender"
+            )
+            return
+        if self._allow_unauthenticated:
+            logger.warning(
+                "webhook: listening on %s with no secret because allow_unauthenticated "
+                "is set; anyone who can reach port %d can post messages as any sender",
+                self._host,
+                self._port,
+            )
+            return
+        raise RuntimeError(
+            f"webhook: refusing to listen on {self._host}:{self._port} without a secret. "
+            "Set channels.webhook.secret, bind to 127.0.0.1, or set "
+            "allow_unauthenticated = true."
+        )
 
     @staticmethod
     def _resolve(value: str) -> str:

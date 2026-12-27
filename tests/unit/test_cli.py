@@ -1509,7 +1509,8 @@ def test_tray_forwards_bind_and_port_to_backend(
     tmp_path: Path, runner: CliRunner, monkeypatch: pytest.MonkeyPatch
 ):
     config_file = tmp_path / "config.toml"
-    config_file.write_text('[agent]\nname = "Bot"\n', encoding="utf-8")
+    # A non-loopback bind needs an API key (gateway/bind_guard.py).
+    config_file.write_text('[agent]\nname = "Bot"\n[gateway]\napi_key = "test-key"\n', encoding="utf-8")
 
     spawn_calls = []
     monkeypatch.setattr(cli_module, "_spawn_background", lambda cmd: spawn_calls.append(cmd) or 555)

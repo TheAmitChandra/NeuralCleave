@@ -203,6 +203,7 @@ def test_run_calls_uvicorn_with_config_bind_and_port():
     cfg = NeuralCleaveConfig()
     cfg.gateway.bind = "0.0.0.0"
     cfg.gateway.port = 9999
+    cfg.gateway.api_key = "test-key"  # a 0.0.0.0 bind needs one (gateway/bind_guard.py)
 
     with patch("uvicorn.run") as mock_uvicorn_run:
         run(cfg)

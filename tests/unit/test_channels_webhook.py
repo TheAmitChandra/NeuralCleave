@@ -295,3 +295,51 @@ async def test_handle_health_returns_healthy_status(adapter):
         result = await adapter._handle_health(MagicMock())
 
     assert result == {"status": "healthy", "channel": "webhook"}
+
+
+# ---------------------------------------------------------------------------
+# A secretless listener must not be reachable from other machines
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20"])
+async def test_connect_refuses_non_loopback_host_without_secret(host):
+    a = WebhookAdapter({"port": 0, "host": host, "secret": ""})
+    with pytest.raises(RuntimeError, match="without a secret"):
+        await a.connect()
+    assert a._runner is None
+
+
+@pytest.mark.asyncio
+async def test_connect_on_loopback_without_secret_warns(caplog):
+    import logging
+
+    a = WebhookAdapter({"port": 0, "host": "127.0.0.1", "secret": ""})
+    with caplog.at_level(logging.WARNING, logger="neuralcleave.channels.webhook"):
+        await a.connect()
+    try:
+        assert "no secret set" in caplog.text
+    finally:
+        await a.disconnect()
+
+
+@pytest.mark.parametrize("allow", [True])
+def test_explicit_opt_out_allows_non_loopback_without_secret(allow, caplog):
+    import logging
+
+    a = WebhookAdapter({"host": "0.0.0.0", "secret": "", "allow_unauthenticated": allow})
+    with caplog.at_level(logging.WARNING, logger="neuralcleave.channels.webhook"):
+        a._check_secret_for_host()  # does not raise
+    assert "allow_unauthenticated" in caplog.text
+
+
+@pytest.mark.parametrize("value", ["true", 1, "yes"])
+def test_opt_out_needs_a_real_boolean(value):
+    a = WebhookAdapter({"host": "0.0.0.0", "secret": "", "allow_unauthenticated": value})
+    with pytest.raises(RuntimeError):
+        a._check_secret_for_host()
+
+
+def test_non_loopback_host_with_secret_is_fine():
+    WebhookAdapter({"host": "0.0.0.0", "secret": "s3cret"})._check_secret_for_host()

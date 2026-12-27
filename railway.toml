@@ -3,6 +3,9 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
+# Set NEURALCLEAVE_API_KEY in the service's Variables tab before deploying.
+# The gateway refuses to listen on 0.0.0.0 without an API key, so without it
+# the deploy fails its health check and the log explains why.
 startCommand = "neuralcleave start --bind 0.0.0.0"
 healthcheckPath = "/health"
 healthcheckTimeout = 30

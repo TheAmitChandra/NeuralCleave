@@ -9,7 +9,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- **The gateway no longer serves an unauthenticated API on a network-facing address** — with `gateway.api_key` empty, a gateway bound to `0.0.0.0` (the Docker image, Render blueprint and Railway config all do this) gave anyone who could reach the port the whole REST API and the `/ws/terminal` shell. `neuralcleave start`, `tray` and the gateway runner now refuse a non-loopback bind without an API key and explain how to set one. The explicit opt-out is `start --insecure-no-auth`, `NEURALCLEAVE_ALLOW_UNAUTHENTICATED_REMOTE=1` or `[gateway] allow_unauthenticated_remote = true`, which logs a warning. **Breaking for existing deployments without a key:** Render now generates `NEURALCLEAVE_API_KEY` on first deploy; on Railway, Docker and Compose, set it before upgrading
+- **Microsoft Teams webhook verifies the Bot Framework token** — the adapter accepted any POST on `0.0.0.0:7435`, and sent its reply, with the bot's access token, to an address taken from the request. Inbound activities now need a valid Bot Framework JWT (signature, issuer, audience, `serviceUrl` claim), replies only go to Microsoft's Bot Connector hosts or a verified `serviceUrl`, and the listener binds `webhook_host` (default `127.0.0.1`). Replies to a Teams sender, which were silently dropped before, now reach their conversation. **Breaking:** set `webhook_host = "0.0.0.0"` if a remote proxy or container port mapping must reach the adapter
+- **Twilio SMS webhook verifies `X-Twilio-Signature`** — anyone who reached the webhook could post messages as any phone number. Unsigned or wrongly signed requests now get 403; set `public_url` to the URL configured in Twilio when running behind a tunnel or proxy
+- **Generic webhook channel without a secret only starts on loopback** — on any other host it now refuses to start unless `allow_unauthenticated = true`, and on loopback it logs a warning
+
 ### Fixed
+
+- **Dashboard couldn't call the API once a gateway key was set** (#158) — the key check ran before CORS and rejected every browser preflight with 401. CORS is now the outermost middleware, so preflights pass and 401 responses carry CORS headers
 
 - **`neuralcleave cloud generate` deployments crashed on boot** — the generated Dockerfile and `railway.toml` started `uvicorn neuralcleave.gateway.main:app`, which does not exist (`Attribute "app" not found`), and the Dockerfile installed the package before copying its source. They now install correctly and start the installed `neuralcleave start` CLI. Python 3.11 base images are rejected, matching `requires-python >=3.12`
 - **Listen address from the environment** — the gateway now reads `NEURALCLEAVE_BIND` / `NEURALCLEAVE_PORT` (previously set by the Dockerfile and Render manifests but ignored). Legacy mixed-case names still work as fallbacks; CLI `--bind` / `--port` take precedence

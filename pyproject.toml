@@ -59,6 +59,10 @@ dependencies = [
     # 2026-08-30).
     "watchfiles>=1.0.0",
     "cryptography>=42.0.0",
+    # Verifies the RS256 JWT the Bot Framework Connector signs every Teams
+    # activity with (channels/botframework_auth.py). Uses cryptography above
+    # for the RSA math.
+    "PyJWT>=2.8.0",
 ]
 
 [project.optional-dependencies]

@@ -118,7 +118,9 @@ voice_session_idle_s = 300.0
 [gateway]
 bind = "127.0.0.1"
 port = 7432
-api_key = ""          # optional — when set, required as X-API-Key for /api/* and /ws/* requests
+api_key = ""          # when set, required as X-API-Key for /api/* and /ws/* requests;
+                      # required to bind anything other than a loopback address
+allow_unauthenticated_remote = false  # true lets a non-loopback bind start with no api_key (not recommended)
 ```
 
 ### `[security]`

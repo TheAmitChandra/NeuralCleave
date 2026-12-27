@@ -250,20 +250,6 @@ def create_app(config: NeuralCleaveConfig | None = None) -> FastAPI:
     # since CORSMiddleware below never applies to WebSocket scope at all.
     set_allowed_origins(cfg)
 
-    app.add_middleware(
-        CORSMiddleware,
-        # Tauri v2.11+ on Windows uses http://tauri.localhost (HTTP, not HTTPS)
-        # as the WebView2 virtual host origin. Older Tauri v2 used
-        # https://com.neuralcleave.desktop (identifier-based). Both are kept.
-        # macOS/Linux use the tauri:// custom-protocol scheme instead.
-        # The regex covers any localhost/tauri.localhost port for the dev server.
-        allow_origins=allowed_origins(cfg),
-        allow_origin_regex=ORIGIN_REGEX.pattern,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
     # Optional REST API key — only enforced when gateway.api_key is non-empty.
     # The ASGI middleware below protects WebSockets separately; health
     # endpoints remain available for Docker and load-balancer probes.
@@ -281,6 +267,27 @@ def create_app(config: NeuralCleaveConfig | None = None) -> FastAPI:
             if not compare_digest(provided.encode("utf-8"), _api_key.encode("utf-8")):
                 return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
             return await call_next(request)
+
+    # CORS is added last so it is the outermost middleware (Starlette wraps
+    # each new middleware around the ones added before it). It must sit
+    # outside the API-key check: browsers send CORS preflights without the
+    # X-API-Key header, so a key check that ran first rejected every
+    # preflight with 401 and broke the dashboard whenever a key was set.
+    # Being outermost also puts CORS headers on the 401 itself, so the UI can
+    # tell "wrong key" apart from "gateway unreachable".
+    app.add_middleware(
+        CORSMiddleware,
+        # Tauri v2.11+ on Windows uses http://tauri.localhost (HTTP, not HTTPS)
+        # as the WebView2 virtual host origin. Older Tauri v2 used
+        # https://com.neuralcleave.desktop (identifier-based). Both are kept.
+        # macOS/Linux use the tauri:// custom-protocol scheme instead.
+        # The regex covers any localhost/tauri.localhost port for the dev server.
+        allow_origins=allowed_origins(cfg),
+        allow_origin_regex=ORIGIN_REGEX.pattern,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     app.include_router(ws_router)
     app.include_router(terminal_router)
@@ -329,10 +336,21 @@ def create_app(config: NeuralCleaveConfig | None = None) -> FastAPI:
 
 
 def run(config: NeuralCleaveConfig | None = None) -> None:
-    """Start the gateway server (blocking)."""
+    """Start the gateway server (blocking).
+
+    Exits with an explanation, before anything listens, when the bind address
+    is reachable from other machines and no API key is set (see
+    ``gateway/bind_guard.py``).
+    """
     import uvicorn
 
+    from neuralcleave.gateway.bind_guard import InsecureBindError, check_bind_security
+
     cfg = config or load_config()
+    try:
+        check_bind_security(cfg)
+    except InsecureBindError as exc:
+        raise SystemExit(f"neuralcleave: {exc}") from None
     app = create_app(cfg)
     uvicorn.run(app, host=cfg.gateway.bind, port=cfg.gateway.port, log_level="info")
 

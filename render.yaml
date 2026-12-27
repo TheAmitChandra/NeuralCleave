@@ -20,3 +20,8 @@
         value: "0.0.0.0"
       - key: NEURALCLEAVE_PORT
         value: "7432"
+      # The gateway refuses to listen on 0.0.0.0 without an API key. Render
+      # generates a random one on first deploy; copy it from the service's
+      # Environment tab into the dashboard or send it as X-API-Key.
+      - key: NEURALCLEAVE_API_KEY
+        generateValue: true

@@ -126,8 +126,22 @@ def init_cmd(force: bool, config_dir: str | None, non_interactive: bool) -> None
     "--voice", "voice_mode", is_flag=True, default=False,
     help="Enable continuous voice listening at startup (requires sounddevice + faster-whisper).",
 )
+@click.option(
+    "--insecure-no-auth", "insecure_no_auth", is_flag=True, default=False,
+    help=(
+        "Allow listening on a non-loopback address without an API key. Anyone who "
+        "can reach the port gets the REST API and the terminal shell."
+    ),
+)
 @click.pass_context
-def start(ctx: click.Context, background: bool, bind: str | None, port: int | None, voice_mode: bool) -> None:
+def start(
+    ctx: click.Context,
+    background: bool,
+    bind: str | None,
+    port: int | None,
+    voice_mode: bool,
+    insecure_no_auth: bool,
+) -> None:
     """Start the WebSocket gateway and all configured channel adapters."""
     from neuralcleave.config import load_config
 
@@ -139,6 +153,13 @@ def start(ctx: click.Context, background: bool, bind: str | None, port: int | No
         cfg.gateway.port = port
     if voice_mode:
         cfg.voice.continuous_voice_enabled = True
+    if insecure_no_auth:
+        cfg.gateway.allow_unauthenticated_remote = True
+
+    # Refuse here, before a background child is spawned, so the reason is
+    # printed in this terminal instead of the child dying unseen.
+    if not _bind_is_safe(cfg):
+        ctx.exit(1)
 
     # Detect an already-running gateway before attempting to bind.
     # Covers: stale PID files, desktop-app sidecars, and any prior
@@ -171,6 +192,8 @@ def start(ctx: click.Context, background: bool, bind: str | None, port: int | No
             cmd += ["--port", str(port)]
         if voice_mode:
             cmd.append("--voice")
+        if insecure_no_auth:
+            cmd.append("--insecure-no-auth")
 
         pid = _spawn_background(cmd)
         pidfile.parent.mkdir(parents=True, exist_ok=True)
@@ -269,6 +292,8 @@ def tray(ctx: click.Context, bind: str | None, port: int | None, ui_port: int | 
     if existing_pid is not None and _is_process_running(existing_pid):
         console.print(f"[yellow]Backend already running[/yellow] (PID {existing_pid})")
     else:
+        if not _bind_is_safe(cfg):
+            ctx.exit(1)
         cmd = [sys.executable, "-m", "neuralcleave.cli"]
         if config_path:
             cmd += ["-c", str(config_path)]
@@ -288,6 +313,24 @@ def tray(ctx: click.Context, bind: str | None, port: int | None, ui_port: int | 
     url = f"http://localhost:{effective_ui_port}"
     console.print(f"[bold green]Opening UI[/bold green] at [cyan]{url}[/cyan]")
     webbrowser.open(url)
+
+
+def _bind_is_safe(cfg: Any) -> bool:
+    """Print why startup is refused and return False for an unsafe bind.
+
+    See ``neuralcleave/gateway/bind_guard.py``: a non-loopback bind needs an
+    API key unless the owner explicitly opted out.
+    """
+    from neuralcleave.gateway.bind_guard import InsecureBindError, check_bind_security
+
+    try:
+        check_bind_security(cfg)
+    except InsecureBindError as exc:
+        # markup=False: the message contains "[gateway]", which Rich would
+        # otherwise swallow as a style tag.
+        console.print(str(exc), style="red", markup=False)
+        return False
+    return True
 
 
 def _check_port_in_use(host: str, port: int, timeout: float = 0.3) -> bool:

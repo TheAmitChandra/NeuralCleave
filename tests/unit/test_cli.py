@@ -481,7 +481,8 @@ def test_start_background_forwards_bind_and_port(
     tmp_path: Path, runner: CliRunner, monkeypatch: pytest.MonkeyPatch
 ):
     config_file = tmp_path / "config.toml"
-    config_file.write_text('[agent]\nname = "Bot"\n', encoding="utf-8")
+    # A non-loopback bind needs an API key (gateway/bind_guard.py).
+    config_file.write_text('[agent]\nname = "Bot"\n[gateway]\napi_key = "test-key"\n', encoding="utf-8")
     spawn_calls = []
     monkeypatch.setattr(cli_module, "_spawn_background", lambda cmd: spawn_calls.append(cmd) or 1)
 
@@ -502,7 +503,9 @@ def test_start_foreground_applies_bind_and_port_override(
     tmp_path: Path, runner: CliRunner, monkeypatch: pytest.MonkeyPatch
 ):
     config_file = tmp_path / "config.toml"
-    config_file.write_text('[gateway]\nbind = "127.0.0.1"\nport = 7432\n', encoding="utf-8")
+    config_file.write_text(
+        '[gateway]\nbind = "127.0.0.1"\nport = 7432\napi_key = "test-key"\n', encoding="utf-8"
+    )
 
     seen_cfg = {}
 
@@ -516,6 +519,78 @@ def test_start_foreground_applies_bind_and_port_override(
 
     assert result.exit_code == 0
     assert seen_cfg == {"bind": "0.0.0.0", "port": 9999}
+
+
+@pytest.fixture
+def no_gateway_key_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    monkeypatch.delenv("NEURALCLEAVE_API_KEY", raising=False)
+    monkeypatch.delenv("NEURALCLEAVE_ALLOW_UNAUTHENTICATED_REMOTE", raising=False)
+    monkeypatch.delenv("NEURALCLEAVE_BIND", raising=False)
+    return monkeypatch
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_start_refuses_unauthenticated_non_loopback_bind(
+    tmp_path: Path, runner: CliRunner, no_gateway_key_env: pytest.MonkeyPatch, background: bool
+):
+    config_file = tmp_path / "config.toml"
+    config_file.write_text('[agent]\nname = "Bot"\n', encoding="utf-8")
+    calls = []
+    no_gateway_key_env.setattr("neuralcleave.gateway.main.run", lambda cfg: calls.append("run"))
+    no_gateway_key_env.setattr(cli_module, "_spawn_background", lambda cmd: calls.append("spawn") or 1)
+    no_gateway_key_env.setattr(cli_module, "_check_port_in_use", lambda host, port, timeout=0.3: False)
+
+    args = ["-c", str(config_file), "start", "--bind", "0.0.0.0"] + (["--background"] if background else [])
+    result = runner.invoke(cli, args)
+
+    assert result.exit_code == 1
+    assert "Refusing to listen on 0.0.0.0" in result.output
+    assert "[gateway]" in result.output  # printed literally, not eaten as Rich markup
+    assert calls == []
+    assert not (tmp_path / "neuralcleave.pid").exists()
+
+
+def test_start_insecure_no_auth_runs_and_forwards_the_flag(
+    tmp_path: Path, runner: CliRunner, no_gateway_key_env: pytest.MonkeyPatch
+):
+    config_file = tmp_path / "config.toml"
+    config_file.write_text('[agent]\nname = "Bot"\n', encoding="utf-8")
+    seen = {}
+    no_gateway_key_env.setattr(
+        "neuralcleave.gateway.main.run",
+        lambda cfg: seen.update(allow=cfg.gateway.allow_unauthenticated_remote),
+    )
+    spawn_calls = []
+    no_gateway_key_env.setattr(cli_module, "_spawn_background", lambda cmd: spawn_calls.append(cmd) or 5)
+    no_gateway_key_env.setattr(cli_module, "_check_port_in_use", lambda host, port, timeout=0.3: False)
+
+    foreground = runner.invoke(cli, ["-c", str(config_file), "start", "--bind", "0.0.0.0", "--insecure-no-auth"])
+    background = runner.invoke(
+        cli, ["-c", str(config_file), "start", "--background", "--bind", "0.0.0.0", "--insecure-no-auth"]
+    )
+
+    assert foreground.exit_code == 0
+    assert seen == {"allow": True}
+    assert background.exit_code == 0
+    assert "--insecure-no-auth" in spawn_calls[0]
+
+
+def test_tray_refuses_unauthenticated_non_loopback_bind(
+    tmp_path: Path, runner: CliRunner, no_gateway_key_env: pytest.MonkeyPatch
+):
+    config_file = tmp_path / "config.toml"
+    config_file.write_text("[ui]\nweb_port = 3000\n", encoding="utf-8")
+    spawn_calls = []
+    opened = []
+    no_gateway_key_env.setattr(cli_module, "_spawn_background", lambda cmd: spawn_calls.append(cmd) or 1)
+    no_gateway_key_env.setattr("webbrowser.open", lambda url: opened.append(url))
+
+    result = runner.invoke(cli, ["-c", str(config_file), "tray", "--bind", "0.0.0.0"])
+
+    assert result.exit_code == 1
+    assert "Refusing to listen" in result.output
+    assert spawn_calls == []
+    assert opened == []
 
 
 def test_stop_no_pidfile_reports_not_tracked(tmp_path: Path, runner: CliRunner):

@@ -329,10 +329,21 @@ def create_app(config: NeuralCleaveConfig | None = None) -> FastAPI:
 
 
 def run(config: NeuralCleaveConfig | None = None) -> None:
-    """Start the gateway server (blocking)."""
+    """Start the gateway server (blocking).
+
+    Exits with an explanation, before anything listens, when the bind address
+    is reachable from other machines and no API key is set (see
+    ``gateway/bind_guard.py``).
+    """
     import uvicorn
 
+    from neuralcleave.gateway.bind_guard import InsecureBindError, check_bind_security
+
     cfg = config or load_config()
+    try:
+        check_bind_security(cfg)
+    except InsecureBindError as exc:
+        raise SystemExit(f"neuralcleave: {exc}") from None
     app = create_app(cfg)
     uvicorn.run(app, host=cfg.gateway.bind, port=cfg.gateway.port, log_level="info")
 
